@@ -2,11 +2,7 @@ import { useState } from 'react'
 import { IconUploadOutline14 } from '../base/icons.js'
 import { Button } from '../base/Button.js'
 import { useTranslate } from '../../i18n/index.js'
-import {
-  normalizeSyncCode,
-  syncNow,
-  type SyncResult,
-} from '../../services/chat/sync.js'
+import { normalizeSyncCode, syncNow, type SyncResult } from '../../services/chat/sync.js'
 import styles from './Settings.module.css'
 
 const CODE_KEY = 'chat-sync-code'
@@ -30,9 +26,15 @@ const writeCode = (code: string) => {
 /** 设备标识，用于云端记录最后一次由哪台设备写入。 */
 const deviceName = (): string => {
   const ua = navigator.userAgent
-  if (/iPad|Tablet/i.test(ua)) return 'iPad'
-  if (/Android/i.test(ua)) return 'Android'
-  if (/iPhone|Mobile/i.test(ua)) return 'Phone'
+  if (/iPad|Tablet/i.test(ua)) {
+    return 'iPad'
+  }
+  if (/Android/i.test(ua)) {
+    return 'Android'
+  }
+  if (/iPhone|Mobile/i.test(ua)) {
+    return 'Phone'
+  }
   return 'Device'
 }
 
@@ -77,7 +79,9 @@ export const CloudSync = ({ disabled }: { disabled: boolean }) => {
 
   return (
     <div className={styles.cell} style={{ display: 'block', paddingTop: 16, paddingBottom: 16 }}>
-      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
+      <div
+        style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}
+      >
         <div className={styles.label}>{t('cloudSyncTitle')}</div>
         <Button
           variant="outlined"

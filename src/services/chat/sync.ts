@@ -36,7 +36,10 @@ export type SyncResult = {
 }
 
 export const normalizeSyncCode = (raw: string): string =>
-  (raw || '').trim().replace(/[^A-Za-z0-9_-]/g, '').slice(0, 64) || 'default'
+  (raw || '')
+    .trim()
+    .replace(/[^A-Za-z0-9_-]/g, '')
+    .slice(0, 64) || 'default'
 
 const json = (value: unknown) => strToU8(JSON.stringify(value))
 
@@ -48,7 +51,13 @@ type ParsedArchive = {
 
 /** 解析一份归档 ZIP 为会话表 + 图片表；空归档返回 null。 */
 const parseArchive = (bytes: Uint8Array): ParsedArchive | null => {
-  if (bytes.length < 4 || bytes[0] !== 0x50 || bytes[1] !== 0x4b || bytes[2] !== 0x03 || bytes[3] !== 0x04) {
+  if (
+    bytes.length < 4 ||
+    bytes[0] !== 0x50 ||
+    bytes[1] !== 0x4b ||
+    bytes[2] !== 0x03 ||
+    bytes[3] !== 0x04
+  ) {
     return null
   }
   let files: Record<string, Uint8Array>
@@ -60,14 +69,18 @@ const parseArchive = (bytes: Uint8Array): ParsedArchive | null => {
   let manifest: Manifest = { export_format_version: EXPORT_FORMAT_VERSION }
   try {
     const m = JSON.parse(strFromU8(files[MANIFEST_PATH]))
-    if (m && m.export_format_version === EXPORT_FORMAT_VERSION) manifest = m
+    if (m && m.export_format_version === EXPORT_FORMAT_VERSION) {
+      manifest = m
+    }
   } catch {
     // 用默认版本
   }
   const sessions = new Map<string, SessionFile>()
   const images = new Map<string, Uint8Array>()
   for (const [path, data] of Object.entries(files)) {
-    if (path === MANIFEST_PATH || path === INDEX_PATH || path === 'user.json') continue
+    if (path === MANIFEST_PATH || path === INDEX_PATH || path === 'user.json') {
+      continue
+    }
     const match = /^chat_sessions\/([^/]+)\.json$/.exec(path)
     if (match) {
       try {
@@ -92,7 +105,9 @@ const messageScore = (m: ChatMessage): number => {
   let size = 0
   for (const f of m.fragments) {
     const content = (f as { content?: unknown }).content
-    if (typeof content === 'string') size += content.length
+    if (typeof content === 'string') {
+      size += content.length
+    }
   }
   const statusBonus = m.status === 'FINISHED' ? 1000 : 0
   return size + statusBonus
@@ -101,10 +116,14 @@ const messageScore = (m: ChatMessage): number => {
 /** 合并同一会话的消息树：按 id 取并集，同 id 选信息量更大者。 */
 const mergeMessages = (a: ChatMessage[], b: ChatMessage[]): ChatMessage[] => {
   const byId = new Map<number, ChatMessage>()
-  for (const m of a) byId.set(m.id, m)
+  for (const m of a) {
+    byId.set(m.id, m)
+  }
   for (const m of b) {
     const prev = byId.get(m.id)
-    if (!prev || messageScore(m) > messageScore(prev)) byId.set(m.id, m)
+    if (!prev || messageScore(m) > messageScore(prev)) {
+      byId.set(m.id, m)
+    }
   }
   return [...byId.values()].sort((x, y) => x.id - y.id)
 }
@@ -119,8 +138,7 @@ const mergeSession = (a: SessionFile, b: SessionFile): SessionFile => {
     pinned: base.pinned || other.pinned,
     current_message_id: Math.max(base.current_message_id, other.current_message_id),
     updated_at: base.updated_at >= other.updated_at ? base.updated_at : other.updated_at,
-    inserted_at:
-      base.inserted_at <= other.inserted_at ? base.inserted_at : other.inserted_at,
+    inserted_at: base.inserted_at <= other.inserted_at ? base.inserted_at : other.inserted_at,
   }
 }
 
@@ -141,11 +159,14 @@ const buildArchive = (parsed: ParsedArchive): Uint8Array => {
     })
   }
   entries[INDEX_PATH] = json(index)
-  for (const [path, data] of parsed.images) entries[path] = data
+  for (const [path, data] of parsed.images) {
+    entries[path] = data
+  }
   return zipSync(entries, { level: 0 })
 }
 
-const blobBytes = async (blob: Blob): Promise<Uint8Array> => new Uint8Array(await blob.arrayBuffer())
+const blobBytes = async (blob: Blob): Promise<Uint8Array> =>
+  new Uint8Array(await blob.arrayBuffer())
 
 /** 下载云端快照；不存在返回 null。 */
 const fetchRemote = async (code: string): Promise<Uint8Array | null> => {
@@ -155,8 +176,12 @@ const fetchRemote = async (code: string): Promise<Uint8Array | null> => {
   } catch {
     throw new Error('network')
   }
-  if (res.status === 404) return null
-  if (!res.ok) throw new Error(`http ${res.status}`)
+  if (res.status === 404) {
+    return null
+  }
+  if (!res.ok) {
+    throw new Error(`http ${res.status}`)
+  }
   return new Uint8Array(await res.arrayBuffer())
 }
 
@@ -167,7 +192,9 @@ const pushRemote = async (code: string, bytes: Uint8Array, device: string): Prom
     headers: { 'Content-Type': 'application/zip', 'X-Sync-Device': device },
     body: bytes as BodyInit,
   })
-  if (!res.ok) throw new Error(`http ${res.status}`)
+  if (!res.ok) {
+    throw new Error(`http ${res.status}`)
+  }
 }
 
 /**
@@ -180,7 +207,9 @@ export const syncNow = async (rawCode: string, device: string): Promise<SyncResu
   const local = await exportHistory()
   const localBytes = await blobBytes(local.blob)
   const localParsed = parseArchive(localBytes)
-  if (!localParsed) throw new Error('local-archive')
+  if (!localParsed) {
+    throw new Error('local-archive')
+  }
 
   // 2. 云端快照
   const remoteBytes = await fetchRemote(code)
@@ -198,7 +227,9 @@ export const syncNow = async (rawCode: string, device: string): Promise<SyncResu
       merged.sessions.set(id, prev ? mergeSession(prev, session) : session)
     }
     for (const [path, data] of remoteParsed.images) {
-      if (!merged.images.has(path)) merged.images.set(path, data)
+      if (!merged.images.has(path)) {
+        merged.images.set(path, data)
+      }
     }
   }
 
@@ -221,10 +252,14 @@ export const syncNow = async (rawCode: string, device: string): Promise<SyncResu
 }
 
 /** 查询云端快照是否存在及时间。 */
-export const syncInfo = async (rawCode: string): Promise<{ exists: boolean; updated?: string; device?: string }> => {
+export const syncInfo = async (
+  rawCode: string
+): Promise<{ exists: boolean; updated?: string; device?: string }> => {
   const code = normalizeSyncCode(rawCode)
   const res = await fetch(syncUrl(code, '/info'), { cache: 'no-store' })
-  if (!res.ok) return { exists: false }
+  if (!res.ok) {
+    return { exists: false }
+  }
   const data = await res.json()
   return { exists: !!data.exists, updated: data.updated, device: data.device }
 }

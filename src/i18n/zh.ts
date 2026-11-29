@@ -120,7 +120,8 @@ export const zh = {
     '包含所有历史对话及本地图片原件；其他附件仅保留文件信息，不包含 API Key。',
   exportAllDownload: '下载',
   cloudSyncTitle: '云同步',
-  cloudSyncDescription: '手机与 iPad 填同一个同步码，点「立即同步」即可合并两端的会话，不会丢失任何一方的对话。',
+  cloudSyncDescription:
+    '手机与 iPad 填同一个同步码，点「立即同步」即可合并两端的会话，不会丢失任何一方的对话。',
   cloudSyncCodePlaceholder: '输入同步码，例如 aiden-2026',
   cloudSyncButton: '立即同步',
   cloudSyncing: '同步中...',
