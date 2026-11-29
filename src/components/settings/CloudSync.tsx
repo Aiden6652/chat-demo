@@ -2,51 +2,64 @@ import { useState } from 'react'
 import { IconUploadOutline14 } from '../base/icons.js'
 import { Button } from '../base/Button.js'
 import { useTranslate } from '../../i18n/index.js'
-import { normalizeSyncCode, syncNow, type SyncResult } from '../../services/chat/sync.js'
+import {
+  isConfigReady,
+  normalizeConfigUrl,
+  normalizeSyncCode,
+  syncNow,
+  type SyncConfig,
+  type SyncResult,
+} from '../../services/chat/sync.js'
 import styles from './Settings.module.css'
 
 const CODE_KEY = 'chat-sync-code'
+const URL_KEY = 'chat-sync-url'
+const KEY_KEY = 'chat-sync-key'
 
-const readCode = (): string => {
+const readStored = (key: string): string => {
   try {
-    return localStorage.getItem(CODE_KEY) || ''
+    return localStorage.getItem(key) || ''
   } catch {
     return ''
   }
 }
 
-const writeCode = (code: string) => {
+const writeStored = (key: string, value: string) => {
   try {
-    localStorage.setItem(CODE_KEY, code)
+    localStorage.setItem(key, value)
   } catch {
     // 存储不可用时忽略，仅在本次会话内有效
   }
 }
 
-/** 设备标识，用于云端记录最后一次由哪台设备写入。 */
-const deviceName = (): string => {
-  const ua = navigator.userAgent
-  if (/iPad|Tablet/i.test(ua)) {
-    return 'iPad'
-  }
-  if (/Android/i.test(ua)) {
-    return 'Android'
-  }
-  if (/iPhone|Mobile/i.test(ua)) {
-    return 'Phone'
-  }
-  return 'Device'
+const fieldStyle = {
+  boxSizing: 'border-box' as const,
+  width: '100%',
+  marginTop: 8,
+  padding: '8px 10px',
+  borderRadius: 8,
+  border: '1px solid var(--dsw-alias-border-l2-darkmode-thin)',
+  background: 'var(--dsw-alias-bg-input)',
+  color: 'var(--dsw-alias-label-primary)',
+  fontSize: 14,
 }
 
-/** 云同步设置单元：同步码输入 + 立即同步按钮 + 结果提示。 */
+/** 云同步设置单元：Supabase 配置 + 同步码输入 + 立即同步按钮 + 结果提示。 */
 export const CloudSync = ({ disabled }: { disabled: boolean }) => {
   const t = useTranslate()
-  const [code, setCode] = useState(readCode)
+  const [code, setCode] = useState(() => readStored(CODE_KEY))
+  const [url, setUrl] = useState(() => readStored(URL_KEY))
+  const [anonKey, setAnonKey] = useState(() => readStored(KEY_KEY))
   const [busy, setBusy] = useState(false)
   const [message, setMessage] = useState<{ text: string; error: boolean } | null>(null)
 
   const onSync = async () => {
     const normalized = normalizeSyncCode(code)
+    const config: SyncConfig = { url: normalizeConfigUrl(url), anonKey: anonKey.trim() }
+    if (!isConfigReady(config)) {
+      setMessage({ text: t('cloudSyncConfigRequired'), error: true })
+      return
+    }
     if (!normalized) {
       setMessage({ text: t('cloudSyncCodeRequired'), error: true })
       return
@@ -54,9 +67,13 @@ export const CloudSync = ({ disabled }: { disabled: boolean }) => {
     setBusy(true)
     setMessage(null)
     try {
-      const result: SyncResult = await syncNow(code, deviceName())
-      writeCode(normalized)
+      const result: SyncResult = await syncNow(config, code)
+      writeStored(CODE_KEY, normalized)
+      writeStored(URL_KEY, config.url)
+      writeStored(KEY_KEY, config.anonKey)
       setCode(normalized)
+      setUrl(config.url)
+      setAnonKey(config.anonKey)
       setMessage({
         text: t('cloudSyncSuccess', {
           local: String(result.localCount),
@@ -106,20 +123,24 @@ export const CloudSync = ({ disabled }: { disabled: boolean }) => {
       </div>
       <input
         type="text"
+        value={url}
+        onChange={(e) => setUrl(e.target.value)}
+        placeholder={t('cloudSyncUrlPlaceholder')}
+        style={fieldStyle}
+      />
+      <input
+        type="text"
+        value={anonKey}
+        onChange={(e) => setAnonKey(e.target.value)}
+        placeholder={t('cloudSyncKeyPlaceholder')}
+        style={fieldStyle}
+      />
+      <input
+        type="text"
         value={code}
         onChange={(e) => setCode(e.target.value)}
         placeholder={t('cloudSyncCodePlaceholder')}
-        style={{
-          boxSizing: 'border-box',
-          width: '100%',
-          marginTop: 10,
-          padding: '8px 10px',
-          borderRadius: 8,
-          border: '1px solid var(--dsw-alias-border-l2-darkmode-thin)',
-          background: 'var(--dsw-alias-bg-input)',
-          color: 'var(--dsw-alias-label-primary)',
-          fontSize: 14,
-        }}
+        style={fieldStyle}
       />
       {message ? (
         <div

@@ -1,12 +1,13 @@
 /**
- * 会话云同步：以「同步码」为键，把会话快照 ZIP 存到云端，多设备间双向合并。
+ * 会话云同步：以「同步码」为对象名，把会话快照 ZIP 存到用户自己的 Supabase Storage，
+ * 多设备间双向合并。不依赖任何第三方中转服务——URL 与 anon key 由用户在设置里填写。
  *
  * 同步流程（syncNow）：
  *   1. 导出本地全部会话为 ZIP（复用 exportHistory）
  *   2. 下载云端 ZIP（不存在则视为空）
  *   3. 在 ZIP 层按会话 / 消息树合并两份快照
  *   4. 生成合并后的 ZIP，覆盖式导入本地（复用 importHistory）
- *   5. 把合并后的 ZIP 上传回云端
+ *   5. 把合并后的 ZIP 上传回云端（x-upsert 覆盖）
  *
  * 合并策略：会话按 id 关联；同一会话的消息按 id 取并集，同 id 取更完整/更新的版本；
  * 会话元数据取 updated_at 较新者；图片附件按条目路径取并集。冲突不发生数据丢失。
@@ -22,11 +23,20 @@ import {
 } from './history/format.js'
 import { INDEX_PATH, MANIFEST_PATH } from './history/paths.js'
 
-/** 同步服务地址与访问凭据，与会话一起发布的后端。 */
-const SYNC_ORIGIN = 'https://a27c8d2795d3fa1a1.app.workbuddy.host'
-const SYNC_SHARECODE = 'C6JHLTA2IQ'
-const syncUrl = (code: string, suffix = '') =>
-  `${SYNC_ORIGIN}/api/sync/${encodeURIComponent(code)}${suffix}?sharecode=${SYNC_SHARECODE}`
+/** Supabase Storage 桶名。用户需在自己的 Supabase 项目里建这个 bucket 并允许 anon 读写。 */
+const BUCKET = 'chat-sync'
+
+/** 用户填写的 Supabase 连接配置（不落库到代码，仅存本机 localStorage）。 */
+export type SyncConfig = {
+  /** Project URL，例如 https://abcdefgh.supabase.co */
+  url: string
+  /** anon / public key */
+  anonKey: string
+}
+
+/** 规范化 URL：去首尾空白与末尾斜杠。 */
+export const normalizeConfigUrl = (raw: string): string =>
+  (raw || '').trim().replace(/\/+$/, '')
 
 export type SyncResult = {
   localCount: number
@@ -42,6 +52,17 @@ export const normalizeSyncCode = (raw: string): string =>
     .slice(0, 64) || 'default'
 
 const json = (value: unknown) => strToU8(JSON.stringify(value))
+
+/** 校验配置是否可用于请求。 */
+export const isConfigReady = (config: SyncConfig): boolean =>
+  /^https:\/\/.+/i.test(config.url) && config.anonKey.trim().length > 0
+
+const objectPath = (code: string) => `${code}.zip`
+
+const authHeaders = (config: SyncConfig): Record<string, string> => ({
+  apikey: config.anonKey,
+  Authorization: `Bearer ${config.anonKey}`,
+})
 
 type ParsedArchive = {
   sessions: Map<string, SessionFile>
@@ -169,14 +190,15 @@ const blobBytes = async (blob: Blob): Promise<Uint8Array> =>
   new Uint8Array(await blob.arrayBuffer())
 
 /** 下载云端快照；不存在返回 null。 */
-const fetchRemote = async (code: string): Promise<Uint8Array | null> => {
+const fetchRemote = async (config: SyncConfig, code: string): Promise<Uint8Array | null> => {
+  const url = `${config.url}/storage/v1/object/public/${BUCKET}/${encodeURIComponent(objectPath(code))}`
   let res: Response
   try {
-    res = await fetch(syncUrl(code), { cache: 'no-store' })
+    res = await fetch(url, { cache: 'no-store', headers: authHeaders(config) })
   } catch {
     throw new Error('network')
   }
-  if (res.status === 404) {
+  if (res.status === 400 || res.status === 404) {
     return null
   }
   if (!res.ok) {
@@ -185,15 +207,26 @@ const fetchRemote = async (code: string): Promise<Uint8Array | null> => {
   return new Uint8Array(await res.arrayBuffer())
 }
 
-/** 上传快照（覆盖）。 */
-const pushRemote = async (code: string, bytes: Uint8Array, device: string): Promise<void> => {
-  const res = await fetch(syncUrl(code), {
+/** 上传快照（x-upsert 覆盖）。 */
+const pushRemote = async (config: SyncConfig, code: string, bytes: Uint8Array): Promise<void> => {
+  const url = `${config.url}/storage/v1/object/${BUCKET}/${encodeURIComponent(objectPath(code))}`
+  const res = await fetch(url, {
     method: 'POST',
-    headers: { 'Content-Type': 'application/zip', 'X-Sync-Device': device },
+    headers: {
+      ...authHeaders(config),
+      'Content-Type': 'application/zip',
+      'x-upsert': 'true',
+    },
     body: bytes as BodyInit,
   })
   if (!res.ok) {
-    throw new Error(`http ${res.status}`)
+    let detail = ''
+    try {
+      detail = (await res.text()).slice(0, 120)
+    } catch {
+      // 忽略读取错误
+    }
+    throw new Error(`http ${res.status}${detail ? ` ${detail}` : ''}`)
   }
 }
 
@@ -201,7 +234,10 @@ const pushRemote = async (code: string, bytes: Uint8Array, device: string): Prom
  * 立即同步：本地 → 合并云端 → 覆盖导入本地 → 上传云端。
  * 返回各部分会话数量，供界面提示。
  */
-export const syncNow = async (rawCode: string, device: string): Promise<SyncResult> => {
+export const syncNow = async (config: SyncConfig, rawCode: string): Promise<SyncResult> => {
+  if (!isConfigReady(config)) {
+    throw new Error('config')
+  }
   const code = normalizeSyncCode(rawCode)
   // 1. 本地快照
   const local = await exportHistory()
@@ -212,7 +248,7 @@ export const syncNow = async (rawCode: string, device: string): Promise<SyncResu
   }
 
   // 2. 云端快照
-  const remoteBytes = await fetchRemote(code)
+  const remoteBytes = await fetchRemote(config, code)
   const remoteParsed = remoteBytes ? parseArchive(remoteBytes) : null
 
   // 3. 合并
@@ -241,7 +277,7 @@ export const syncNow = async (rawCode: string, device: string): Promise<SyncResu
   await importHistory(mergedFile)
 
   // 5. 上传云端
-  await pushRemote(code, mergedBytes, device)
+  await pushRemote(config, code, mergedBytes)
 
   return {
     localCount: localParsed.sessions.size,
@@ -253,13 +289,30 @@ export const syncNow = async (rawCode: string, device: string): Promise<SyncResu
 
 /** 查询云端快照是否存在及时间。 */
 export const syncInfo = async (
+  config: SyncConfig,
   rawCode: string
 ): Promise<{ exists: boolean; updated?: string; device?: string }> => {
+  if (!isConfigReady(config)) {
+    return { exists: false }
+  }
   const code = normalizeSyncCode(rawCode)
-  const res = await fetch(syncUrl(code, '/info'), { cache: 'no-store' })
+  const url = `${config.url}/storage/v1/object/info/${BUCKET}/${encodeURIComponent(objectPath(code))}`
+  let res: Response
+  try {
+    res = await fetch(url, { cache: 'no-store', headers: authHeaders(config) })
+  } catch {
+    return { exists: false }
+  }
   if (!res.ok) {
     return { exists: false }
   }
-  const data = await res.json()
-  return { exists: !!data.exists, updated: data.updated, device: data.device }
+  try {
+    const data = (await res.json()) as {
+      updated_at?: string
+      metadata?: { device?: string }
+    }
+    return { exists: true, updated: data.updated_at, device: data.metadata?.device }
+  } catch {
+    return { exists: false }
+  }
 }
