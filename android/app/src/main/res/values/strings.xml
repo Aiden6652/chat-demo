@@ -1,0 +1,7 @@
+<?xml version='1.0' encoding='utf-8'?>
+<resources>
+    <string name="app_name">Chat Demo</string>
+    <string name="title_activity_main">Chat Demo</string>
+    <string name="package_name">com.aiden6652.chatdemo</string>
+    <string name="custom_url_scheme">com.aiden6652.chatdemo</string>
+</resources>

@@ -1,0 +1,14 @@
+{
+  "appId": "com.aiden6652.chatdemo",
+  "appName": "Chat Demo",
+  "webDir": "dist",
+  "server": {
+    "androidScheme": "https"
+  },
+  "android": {
+    "allowMixedContent": true
+  },
+  "ios": {
+    "contentInset": "always"
+  }
+}
