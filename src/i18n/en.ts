@@ -126,6 +126,15 @@ export const en = {
   historyExportDescription:
     'Includes all chat history and locally stored images. Other attachments retain file details only. Your API Key is not included.',
   exportAllDownload: 'Download',
+  cloudSyncTitle: 'Cloud sync',
+  cloudSyncDescription:
+    'Use the same sync code on your phone and iPad, then tap Sync to merge chats from both devices without losing either side.',
+  cloudSyncCodePlaceholder: 'Enter a sync code, e.g. aiden-2026',
+  cloudSyncButton: 'Sync now',
+  cloudSyncing: 'Syncing...',
+  cloudSyncSuccess: 'Synced: local {local} · remote {remote} · merged {merged} chats',
+  cloudSyncCodeRequired: 'Please enter a sync code first',
+  cloudSyncFailed: 'Sync failed: {message}',
   deleteAllSessions: 'Delete all chats',
   deleteAllSessionsModalTitle: 'Once deleted, all chats will be cleared and cannot be recovered.',
   deleteAllSessionsModalDescription:
